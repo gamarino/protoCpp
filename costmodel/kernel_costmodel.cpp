@@ -60,7 +60,7 @@ int main() {
     ProtoContext* root = space.rootContext;
     ONE = root->fromLong(1); TWO = root->fromLong(2);
     std::vector<const ProtoString*> nm;
-    for (int i = 0; i < 16; ++i) nm.push_back(ProtoString::createSymbol(root, ("a" + std::to_string(i)).c_str()));
+    for (int i = 0; i < 100; ++i) nm.push_back(ProtoString::createSymbol(root, ("attr_key_" + std::to_string(i)).c_str()));
 
     measure("int_add", 200, 100000, [](ProtoContext* c) {
         const ProtoObject* t = c->fromLong(0);
@@ -100,6 +100,52 @@ int main() {
             g_sink = o;
         }
         if (o->getAttribute(c, nm[3])->asLong(c) != 3) cm_fail("new object attrs"); });
+
+    // 1000 distinct cloned objects sharing a 16-attribute shape: measures
+    // traversal over a homogeneous object graph/tree where every object
+    // pointer differs.
+    const ProtoObject* proto16 = space.objectPrototype->newChild(root, false);
+    for (int k = 0; k < 16; ++k) proto16 = proto16->setAttribute(root, nm[k], root->fromLong(k));
+    std::vector<const ProtoObject*> clonedNodes(1000);
+    for (int i = 0; i < 1000; ++i) {
+        clonedNodes[i] = proto16->clone(root, false)->setAttribute(root, nm[i & 15], root->fromLong(i));
+    }
+    measure("getattr_cloned_nodes_1000", 200, 4000, [&](ProtoContext* c) {
+        long long sum = 0;
+        for (int i = 0; i < 1000; ++i) {
+            for (int k = 0; k < 4; ++k) {
+                sum += clonedNodes[i]->getAttribute(c, nm[(i + k) & 15])->asLong(c);
+            }
+        }
+        if (sum == 0) cm_fail("getattr_cloned_nodes_1000 sum");
+        g_sink = reinterpret_cast<const void*>(sum);
+    });
+
+    const ProtoObject* proto4 = space.objectPrototype->newChild(root, false);
+    for (int k = 0; k < 4; ++k) proto4 = proto4->setAttribute(root, nm[k], root->fromLong(k));
+    measure("clone_and_update_4_attrs", 200, 5000, [&](ProtoContext* c) {
+        const ProtoObject* o = proto4;
+        for (long i = 0; i < 5000; ++i) {
+            o = o->clone(c, false)->setAttribute(c, nm[i & 3], c->fromLong(i));
+        }
+        if (o->getAttribute(c, nm[4999 & 3])->asLong(c) != 4999) cm_fail("clone_and_update");
+        g_sink = o;
+    });
+
+    for (int nAttrs : {4, 16, 100}) {
+        const ProtoObject* immBase = space.objectPrototype->newChild(root, false);
+        for (int k = 0; k < nAttrs; ++k) immBase = immBase->setAttribute(root, nm[k], root->fromLong(k));
+        char key[64];
+        std::snprintf(key, sizeof key, "setattr_immutable_%d_attrs", nAttrs);
+        measure(key, 200, 5000, [&, nAttrs, immBase](ProtoContext* c) {
+            const ProtoObject* cur = immBase;
+            for (long i = 0; i < 5000; ++i) {
+                cur = cur->setAttribute(c, nm[i % nAttrs], c->fromLong(i));
+            }
+            if (cur->getAttribute(c, nm[4999 % nAttrs])->asLong(c) != 4999) cm_fail("setattr_immutable");
+            g_sink = cur;
+        });
+    }
 
     for (long m : {1L, 1000L, 100000L}) {           // mutable write vs. live mutables
         std::vector<const ProtoObject*> keep;

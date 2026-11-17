@@ -5,7 +5,7 @@ the work. `costmodel/` measures the work alone:
 
 | File | What it measures |
 |---|---|
-| `kernel_costmodel.cpp` | protoCore primitives through the public API: ns and cells per operation, each repetition in a child `ProtoContext`, adaptive heap (steady state), best of 5 batches |
+| `kernel_costmodel.cpp` | protoCore primitives through the public API: ns and cells per operation (including shared-shape `clone`/`newClone` traversal and immutable/mutable attribute writes at depths $d = 0, 1, 2$), each repetition in a child `ProtoContext`, adaptive heap (steady state), best of 5 batches |
 | `cpython_costmodel.py` | the same operations in CPython, timed in-process |
 | `list_lab.cpp` | immutable list designs on a simulated 64 B cell heap, without protoCore: today's AVL (calibrates against the kernel) and radix tries with an open tail, F children per node, H header bytes |
 | `string_lab.cpp` | immutable string designs with today's leaf (36 B of UTF-8 per cell): today's binary rope, the rope with an open last leaf, and leaves under a radix trie |
