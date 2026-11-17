@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`costmodel/kernel_costmodel.cpp` attribute shape and `clone`/`newClone` benchmarks**:
+  - `getattr_cloned_nodes_1000`: reads 4 attributes across 1000 distinct cloned
+    16-attribute objects sharing a `ProtoShape`.
+  - `clone_and_update_4_attrs`: clones a 4-attribute object and updates one
+    attribute per iteration.
+  - `setattr_immutable_4_attrs`, `setattr_immutable_16_attrs`,
+    `setattr_immutable_100_attrs`: measures immutable `setAttribute` replacement
+    across indirection depths $d = 0, 1, 2$ ($n = 4, 16, 100$).
+
 ## [0.1.0] - 2026-10-22
 
 First tagged release. **Requires protoCore 3.0.0** (SOVERSION 4). Source only: protoCpp has no CPack packaging, and its build declares no minimum protoCore version. CI pins protoCore tag `v3.0.0` in both workflows.
