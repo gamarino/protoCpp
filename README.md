@@ -172,7 +172,7 @@ Both build protoCpp with warnings as errors and use the same pinned protoCore co
 
 ## Results
 
-[`RESULTS.md`](RESULTS.md) has the full table, measured on 2026-06-15 on an AMD Ryzen 5 5500U laptop. Its columns are C++ floor, protoCpp, protoCpp with fast path, protopy, protopyc and CPython. protoCpp, protopy and protopyc link against the same `libprotoCore.so`. All values are whole-process wall times. In that measurement:
+[`RESULTS.md`](RESULTS.md) has the full table, measured on 2026-06-15 on an AMD Ryzen 5 5500U laptop, and dated re-measurements of the C++ columns (latest: 2026-12-12, protoCore 3.0.0, 3.6.2 and 3.7.0). Its columns are C++ floor, protoCpp, protoCpp with fast path, protopy, protopyc and CPython. protoCpp, protopy and protopyc link against the same `libprotoCore.so`. All values are whole-process wall times. In that measurement:
 
 - **In whole-process wall time, protoCpp finishes before CPython** on the five benchmarks with a CPython measurement at the same problem size:
   - `call_recursion`: 1.04× faster
@@ -182,7 +182,8 @@ Both build protoCpp with warnings as errors and use the same pinned protoCore co
   - `multithread_cpu`: 14.33× faster, on four native threads
 
   `int_sum_loop` has no CPython value at the same size. CPython's `startup_empty` median in the same report (64.75 ms) is longer than its `call_recursion`, `list_append_loop` and `str_concat_loop` times, so on those three rows the CPython value is dominated by interpreter start-up rather than by the workload. The C++ and Python columns also come from different harnesses and separate runs.
-- **Going through the kernel** costs 3.87× to 32.60× the time of plain C++ doing the same work (whole-process wall time, including ProtoSpace start-up).
+- **Going through the kernel** costs 3.87× to 32.60× the time of plain C++ doing the same work (whole-process wall time, including ProtoSpace start-up). Re-measured on 2026-12-12 against protoCore 3.7.0, it costs 2.35× to 18.07× (`list_append_loop` and `str_concat_loop` 2.35×, `call_recursion` 2.90×, `multithread_cpu` 3.87×, `int_sum_loop` 8.65×, `attr_lookup` 18.07×); see the last section of [`RESULTS.md`](RESULTS.md).
+- **protoCore 3.7.0 against 3.6.2** (2026-12-12, cycles, same binary on both libraries, A/A control): `attr_lookup` is 7.8 % slower on 3.7.0 with the same instruction count. The cause is where 3.7.0's restructuring placed the code, not the code itself. `multithread_cpu` (+5.7 %) and `int_sum_loop` (+3.0 %) are at the edge of their noise; the other three rows are unchanged.
 - **The inline SmallInt helpers** cut protoCpp wall time by 58.9% on `call_recursion` (51.45 → 21.16 ms), 42.0% on `int_sum_loop` and 18.4% on `multithread_cpu`.
 - **The Python runtimes on the same kernel are slower than CPython** on these benchmarks, excluding `int_sum_loop`, whose Python values are dominated by a module import added to the script just before the source report:
   - protopy: 1.19× to ≈5.66× slower

@@ -2,6 +2,12 @@
 
 **Measurement date: 2026-06-15.** This is a dated snapshot. All ratios and geomeans below were recomputed from the raw timings on 2026-09-15.
 
+**Re-measured 2026-12-12 against protoCore 3.7.0, 3.6.2 and 3.0.0: the
+kernel-cost column.** See
+[The kernel cost, re-measured against protoCore 3.7.0](#the-kernel-cost-re-measured-against-protocore-370)
+at the end of this file; it supersedes the 3.0.0 section for the C++ floor /
+kernel / fast-path columns.
+
 **Re-measured 2026-10-20 against protoCore 3.0.0: the kernel-cost column, and
 the cost of a call in each of 3.0.0's call forms.** See
 [The kernel cost, re-measured against protoCore 3.0.0](#the-kernel-cost-re-measured-against-protocore-300)
@@ -244,4 +250,71 @@ The array form removes the list a caller builds for every call; the
 runtimes that call natives with fresh arguments gain from it (protoScala's
 `copy` -39 % to -42 % cycles, protoClojure's `tak` -26 %, on their own
 benchmarks).
+
+## The kernel cost, re-measured against protoCore 3.7.0
+
+**Measurement date: 2026-12-12.** protoCpp `fb54c82`, built three times by
+this repository's `CMakeLists.txt` (g++ 15.2, `-O3 -DNDEBUG`), each against
+one protoCore installed into its own prefix: **3.0.0** (`ce00a4a2`, SOVERSION
+4), **3.6.2** (`608b8f81`, SOVERSION 5) and **3.7.0** (`d06458ed`, SOVERSION
+5), all `Release`. `ldd` confirmed that each build loads its own library, and
+`ctest` passed 23 of 23 on each. `benchmarks/bench.sh` (which verifies each
+binary's result before timing it) ran three rounds, alternating the three
+builds within each round; each run waited for a 1-minute load average below
+2.5 (the runs started at 2.37 to 2.46, with an editor indexing in the
+background: a noisier machine than the 2026-10-20 run). Values are the median
+of the three rounds' medians. The C++ floor column is the median over all
+nine runs. Nothing involving CPython or the Python runtimes was re-run.
+
+| bench | C++ floor | kernel, 3.0.0 | kernel, 3.6.2 | kernel, 3.7.0 | 3.7.0 vs 3.6.2 | 3.7.0 vs 3.0.0 | fast path, 3.0.0 / 3.6.2 / 3.7.0 | kernel / C++, 3.7.0 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `int_sum_loop` | 10.97 ms | 87.53 ms | 89.54 ms | 92.91 ms | +3.8 % | +6.1 % | 44.1 / 47.5 / 48.6 ms | 8.65x |
+| `call_recursion` | 7.87 ms | 23.16 ms | 22.46 ms | 22.00 ms | -2.0 % | -5.0 % | 21.0 / 20.6 / 21.2 ms | 2.90x |
+| `attr_lookup` | 12.12 ms | 223.82 ms | 210.37 ms | 220.04 ms | +4.6 % | -1.7 % | -- | 18.07x |
+| `list_append_loop` | 8.86 ms | 23.17 ms | 20.44 ms | 19.85 ms | -2.9 % | -14.3 % | -- | 2.35x |
+| `str_concat_loop` | 8.67 ms | 21.25 ms | 20.68 ms | 20.36 ms | -1.5 % | -4.2 % | -- | 2.35x |
+| `multithread_cpu` | 8.95 ms | 31.45 ms | 32.65 ms | 33.90 ms | +3.8 % | +7.8 % | 25.5 / 24.9 / 24.9 ms | 3.87x |
+
+### Cycles, 3.7.0 against 3.6.2
+
+Wall time on a loaded machine cannot separate a 4 % change from noise, so the
+three rows where 3.7.0 read slower were checked in cycles: the same
+`bench_proto_*` binary (the 3.7.0 build; 3.6.2 and 3.7.0 share SOVERSION 5 and
+`protoCore.h` differs in comments only) run against each library, a fresh copy
+of the library and the binary per run, `perf stat -r 5`, five rounds
+interleaving 3.6.2 (A1), 3.7.0 (B) and 3.6.2 again (A2) as an A/A control,
+median of the rounds. Every run's output was checked against
+`tests/expected/`.
+
+| bench | A/A (cycles) | 3.7.0 vs 3.6.2 (cycles) | 3.7.0 vs 3.6.2 (instructions) |
+|---|---:|---:|---:|
+| `attr_lookup` | -2.3 % | **+7.8 %** | -0.00 % |
+| `multithread_cpu` | +3.3 % | +5.7 % | -0.01 % |
+| `int_sum_loop` | -2.5 % | +3.0 % | +0.01 % |
+| `call_recursion` | +1.3 % | -0.1 % | -0.12 % |
+| `list_append_loop` | +1.0 % | +0.5 % | +0.12 % |
+| `str_concat_loop` | +1.4 % | -1.4 % | -0.01 % |
+
+**`attr_lookup` is slower on 3.7.0: +7.8 % cycles**, well outside its A/A
+band. `multithread_cpu` and `int_sum_loop` sit at the edge of theirs and are
+not claimed either way. The other three rows are unchanged.
+
+The cause is code placement, not code. 3.7.0 is protoCore 4's phase 1, which
+moved code between files without changing logic, so the library's functions
+sit at different addresses. The benchmark executes the same instructions on
+both libraries (to 0.01 %), and the two functions that take three quarters of its time,
+`ProtoObject::getAttribute` and `Integer::add`, have the same size in both
+(1820 and 929 bytes); only their addresses changed (`getAttribute` 0x573d0 ->
+0x595a0). Under `perf record` the extra cycles show up in the binary's own
+PLT stubs and `main` (identical code in both runs) as well as in
+`getAttribute`: an alignment or branch-predictor aliasing effect of the new
+layout. protoCore's own nine benchmarks, measured the same way for the 3.7.0
+release, showed no change; this loop, which does nothing but `getAttribute`
+and `Integer::add`, is the one that does.
+
+**Going through the kernel costs 2.35x to 18.07x** plain C++ on 3.7.0,
+against 2.35x to 17.13x on 3.0.0 (2026-10-20). Since 3.0.0,
+`list_append_loop` is 14.3 % faster (wall time; which change in between
+gained it was not measured) and
+`call_recursion` 5.0 % faster.
 
